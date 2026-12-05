@@ -1,0 +1,13 @@
+[project]
+name = "cloudops-automation-worker"
+version = "1.0.0"
+description = "CloudOps Isolated Build, Container Scan, and Kubernetes/ECS Deployment Worker"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"

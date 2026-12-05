@@ -1,0 +1,9 @@
+flask==3.1.0
+pydantic==2.10.3
+requests==2.32.3
+boto3==1.35.81
+kubernetes==31.0.0
+docker==7.1.0
+gunicorn==23.0.0
+pytest==8.3.4
+ruff==0.8.4
