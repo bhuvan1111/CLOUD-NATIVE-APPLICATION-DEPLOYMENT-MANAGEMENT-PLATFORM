@@ -217,7 +217,7 @@ class KubernetesDeployer:
         namespace: str,
         app_name: str,
         desired_replicas: int,
-        timeout_seconds: int = 45,
+        timeout_seconds: int = 120,
         poll_interval: float = 2.0,
     ) -> None:
         if desired_replicas == 0:
