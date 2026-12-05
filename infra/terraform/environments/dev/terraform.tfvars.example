@@ -1,0 +1,5 @@
+aws_region     = "ap-south-1"
+s3_bucket_name = "cloudops-dev-artifacts-student12345"
+desired_count  = 0
+enable_alb     = false
+alert_email    = "student@example.com"

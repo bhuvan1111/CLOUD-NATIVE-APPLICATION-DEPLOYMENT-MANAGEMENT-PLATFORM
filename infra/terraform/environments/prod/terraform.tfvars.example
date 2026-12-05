@@ -1,0 +1,4 @@
+aws_region     = "ap-south-1"
+s3_bucket_name = "cloudops-prod-artifacts-org12345"
+desired_count  = 2
+alert_email    = "ops@company.com"

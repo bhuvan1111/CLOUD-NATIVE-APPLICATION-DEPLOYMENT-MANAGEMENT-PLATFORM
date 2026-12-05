@@ -1,0 +1,87 @@
+name: CloudOps Continuous Delivery
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target deployment environment
+        required: true
+        default: dev
+        type: choice
+        options: [dev, prod]
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  ci-gate:
+    uses: ./.github/workflows/ci.yml
+
+  build-scan-push:
+    name: Build, Trivy Scan & Push to ECR
+    needs: ci-gate
+    runs-on: ubuntu-latest
+    if: ${{ vars.AWS_ECR_REGISTRY != '' && vars.AWS_DEPLOY_ROLE_ARN != '' }}
+    outputs:
+      image_tag: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build Multi-Stage Container Images
+        run: |
+          docker build -t ${{ steps.login-ecr.outputs.registry }}/cloudops-backend-api:${{ github.sha }} ./backend-api
+          docker build -t ${{ steps.login-ecr.outputs.registry }}/cloudops-automation-worker:${{ github.sha }} ./automation-worker
+          docker build -t ${{ steps.login-ecr.outputs.registry }}/cloudops-frontend:${{ github.sha }} ./frontend
+
+      - name: Scan Images for CRITICAL CVEs with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.login-ecr.outputs.registry }}/cloudops-backend-api:${{ github.sha }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL
+
+      - name: Push Images to Amazon ECR
+        run: |
+          docker push ${{ steps.login-ecr.outputs.registry }}/cloudops-backend-api:${{ github.sha }}
+          docker push ${{ steps.login-ecr.outputs.registry }}/cloudops-automation-worker:${{ github.sha }}
+          docker push ${{ steps.login-ecr.outputs.registry }}/cloudops-frontend:${{ github.sha }}
+
+  deploy-ecs:
+    name: Deploy to AWS ECS Fargate & Verify Health
+    needs: build-scan-push
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'dev' }}
+    steps:
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Trigger ECS Rolling Update & Wait for Stability
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'cloudops-dev-cluster' }}
+          SERVICE: ${{ vars.ECS_API_SERVICE_NAME || 'cloudops-backend-api' }}
+        run: |
+          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --force-new-deployment
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+
+      - name: Post-Deployment Health Check
+        if: ${{ vars.HEALTHCHECK_URL != '' }}
+        run: |
+          curl -fsSL --retry 5 --retry-delay 10 "${{ vars.HEALTHCHECK_URL }}/actuator/health"

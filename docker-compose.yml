@@ -1,0 +1,159 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cloudops-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cloudops}
+      POSTGRES_USER: ${POSTGRES_USER:-cloudops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_dev_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cloudops} -d ${POSTGRES_DB:-cloudops}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cloudops-net
+
+  dind:
+    image: docker:27-dind
+    container_name: cloudops-dind
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: ""
+    command: ["--host=tcp://0.0.0.0:2375"]
+    volumes:
+      - dind_storage:/var/lib/docker
+    healthcheck:
+      test: ["CMD", "docker", "-H", "tcp://127.0.0.1:2375", "info"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cloudops-net
+
+  backend-api:
+    build:
+      context: ./backend-api
+      dockerfile: Dockerfile
+    container_name: cloudops-backend-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-cloudops}
+      POSTGRES_USER: ${POSTGRES_USER:-cloudops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_dev_password}
+      JWT_SECRET: ${JWT_SECRET:-cloudops-local-dev-jwt-secret-key-at-least-64-characters-long-123456}
+      CLOUDOPS_ENCRYPTION_KEY: ${CLOUDOPS_ENCRYPTION_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+      WORKER_HMAC_SECRET: ${WORKER_HMAC_SECRET:-cloudops-local-dev-worker-hmac-secret-at-least-32-chars}
+      WORKER_BASE_URL: http://automation-worker:5001
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-LOCAL_FS}
+      LOCAL_ARTIFACT_DIR: /app/artifacts
+      PROMETHEUS_URL: http://prometheus:9090
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-}
+      ECR_REGISTRY: ${ECR_REGISTRY:-}
+      ECS_CLUSTER_NAME: ${ECS_CLUSTER_NAME:-cloudops-dev-cluster}
+    ports:
+      - "8080:8080"
+    volumes:
+      - shared_artifacts:/app/artifacts
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+          cpus: "1.0"
+    networks:
+      - cloudops-net
+
+  automation-worker:
+    build:
+      context: ./automation-worker
+      dockerfile: Dockerfile
+    container_name: cloudops-automation-worker
+    depends_on:
+      dind:
+        condition: service_healthy
+    environment:
+      WORKER_PORT: 5001
+      DOCKER_HOST: tcp://dind:2375
+      WORKER_HMAC_SECRET: ${WORKER_HMAC_SECRET:-cloudops-local-dev-worker-hmac-secret-at-least-32-chars}
+      BACKEND_CALLBACK_BASE_URL: http://backend-api:8080
+      LOCAL_ARTIFACT_DIR: /app/artifacts
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      K8S_DEFAULT_NAMESPACE: ${K8S_DEFAULT_NAMESPACE:-cloudops-apps}
+    ports:
+      - "5001:5001"
+    volumes:
+      - shared_artifacts:/app/artifacts
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.0"
+    networks:
+      - cloudops-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: cloudops-frontend
+    depends_on:
+      - backend-api
+    ports:
+      - "3000:8080"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.25"
+    networks:
+      - cloudops-net
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: cloudops-prometheus
+    volumes:
+      - ./infra/docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - cloudops-net
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: cloudops-grafana
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-cloudops_grafana_dev}
+    volumes:
+      - ./infra/docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    networks:
+      - cloudops-net
+
+volumes:
+  postgres_data:
+  dind_storage:
+  shared_artifacts:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  cloudops-net:
+    driver: bridge

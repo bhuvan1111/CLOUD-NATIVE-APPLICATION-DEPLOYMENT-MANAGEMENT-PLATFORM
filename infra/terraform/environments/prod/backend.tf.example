@@ -1,0 +1,10 @@
+# Rename to backend.tf and configure your encrypted S3 state bucket + DynamoDB lock table before production apply.
+# terraform {
+#   backend "s3" {
+#     bucket         = "cloudops-terraform-state-unique"
+#     key            = "prod/terraform.tfstate"
+#     region         = "ap-south-1"
+#     dynamodb_table = "cloudops-terraform-locks"
+#     encrypt        = true
+#   }
+# }
