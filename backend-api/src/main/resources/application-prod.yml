@@ -1,0 +1,22 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT:5432}/${POSTGRES_DB}
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+  flyway:
+    locations: classpath:db/migration
+
+cloudops:
+  security:
+    jwt-secret: ${JWT_SECRET}
+    encryption-key-base64: ${CLOUDOPS_ENCRYPTION_KEY}
+    worker-hmac-secret: ${WORKER_HMAC_SECRET}
+    cors-allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  storage:
+    provider: ${STORAGE_PROVIDER:AWS_S3}
+    s3-bucket: ${S3_BUCKET_NAME}
+
+logging:
+  level:
+    root: INFO
+    com.cloudops.platform: INFO

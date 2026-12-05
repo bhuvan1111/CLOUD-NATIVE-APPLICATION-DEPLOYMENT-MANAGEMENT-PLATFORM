@@ -1,0 +1,12 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5433}/${POSTGRES_DB:cloudops_test}
+    username: ${POSTGRES_USER:cloudops}
+    password: ${POSTGRES_PASSWORD:cloudops}
+  flyway:
+    locations: classpath:db/migration
+
+cloudops:
+  security:
+    rate-limit-auth-per-minute: 500
+    rate-limit-webhook-per-minute: 500

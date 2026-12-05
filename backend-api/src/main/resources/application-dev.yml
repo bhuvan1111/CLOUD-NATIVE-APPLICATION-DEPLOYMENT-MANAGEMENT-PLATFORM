@@ -1,0 +1,8 @@
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/dev-seed
+
+logging:
+  level:
+    com.cloudops.platform: DEBUG
+    org.springframework.security: INFO
