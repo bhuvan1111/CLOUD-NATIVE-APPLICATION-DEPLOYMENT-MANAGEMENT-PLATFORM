@@ -25,7 +25,16 @@ export function BuildHistoryPage() {
   const openDownloadUrl = async (uri: string) => {
     try {
       const res = await apiClient.get<ApiResponse<{ url: string }>>('/artifacts/download-url', { params: { uri } });
-      window.open(res.data.data.url, '_blank', 'noopener,noreferrer');
+      const targetUrl = res.data.data.url;
+      if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
+        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      const relativePath = targetUrl.replace(/^\/api\/v1/, '');
+      const blobRes = await apiClient.get<Blob>(relativePath, { responseType: 'blob' });
+      const blobUrl = URL.createObjectURL(blobRes.data);
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
     } catch (err) {
       pushToast(extractErrorMessage(err), 'error');
     }

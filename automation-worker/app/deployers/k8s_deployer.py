@@ -36,6 +36,15 @@ class KubernetesDeployer:
         self._ensure_namespace(core, ns)
 
         env_list = [client.V1EnvVar(name=k, value=str(v)) for k, v in payload.envVars.items()]
+        liveness_probe, readiness_probe = self._build_probes(payload)
+        # Never allow privilege escalation. Drop all Linux capabilities when the
+        # workload binds an unprivileged port; images binding :80 (e.g. nginx)
+        # still need NET_BIND_SERVICE. runAsNonRoot is not forced because images
+        # that declare a named (non-numeric) USER would fail kubelet validation.
+        security_context = client.V1SecurityContext(
+            allow_privilege_escalation=False,
+            capabilities=client.V1Capabilities(drop=["ALL"]) if payload.containerPort >= 1024 else None,
+        )
         container = client.V1Container(
             name=app_name,
             image=payload.imageUri,
@@ -46,21 +55,9 @@ class KubernetesDeployer:
                 requests={"cpu": f"{payload.cpuMillicores}m", "memory": f"{payload.memoryMb}Mi"},
                 limits={"cpu": f"{min(payload.cpuMillicores * 2, 8000)}m", "memory": f"{min(payload.memoryMb * 2, 16384)}Mi"},
             ),
-            liveness_probe=client.V1Probe(
-                http_get=client.V1HTTPGetAction(path="/healthz", port=payload.containerPort),
-                initial_delay_seconds=15,
-                period_seconds=15,
-            ),
-            readiness_probe=client.V1Probe(
-                http_get=client.V1HTTPGetAction(path="/healthz", port=payload.containerPort),
-                initial_delay_seconds=5,
-                period_seconds=10,
-            ),
-            security_context=client.V1SecurityContext(
-                run_as_non_root=True,
-                allow_privilege_escalation=False,
-                capabilities=client.V1Capabilities(drop=["ALL"]),
-            ),
+            liveness_probe=liveness_probe,
+            readiness_probe=readiness_probe,
+            security_context=security_context,
         )
 
         dep_body = client.V1Deployment(
@@ -99,6 +96,11 @@ class KubernetesDeployer:
         )
         try:
             core.read_namespaced_service(app_name, ns)
+            core.patch_namespaced_service(
+                app_name,
+                ns,
+                {"spec": {"ports": [{"port": 80, "targetPort": payload.containerPort}]}},
+            )
         except ApiException as exc:
             if exc.status == 404:
                 core.create_namespaced_service(ns, svc_body)
@@ -112,6 +114,20 @@ class KubernetesDeployer:
             "externalResourceId": f"k8s/{ns}/{app_name}",
             "serviceEndpoint": f"http://{app_name}.{ns}.svc.cluster.local",
         }
+
+    @staticmethod
+    def _build_probes(payload: DeployJobPayload) -> tuple[client.V1Probe, client.V1Probe]:
+        """HTTP probes when HEALTH_CHECK_PATH is configured, otherwise TCP socket probes."""
+        health_path = str(payload.envVars.get("HEALTH_CHECK_PATH", "")).strip()
+
+        def handler() -> dict[str, Any]:
+            if health_path:
+                return {"http_get": client.V1HTTPGetAction(path=health_path, port=payload.containerPort)}
+            return {"tcp_socket": client.V1TCPSocketAction(port=payload.containerPort)}
+
+        liveness = client.V1Probe(initial_delay_seconds=15, period_seconds=15, **handler())
+        readiness = client.V1Probe(initial_delay_seconds=3, period_seconds=5, **handler())
+        return liveness, readiness
 
     def scale(self, payload: ScaleJobPayload, apps_api=None, core_api=None) -> dict[str, Any]:
         apps, _ = (apps_api, core_api) if (apps_api and core_api) else self._get_clients()

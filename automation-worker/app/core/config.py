@@ -16,6 +16,9 @@ class WorkerConfig:
     aws_region: str
     k8s_in_cluster: bool
     k8s_default_namespace: str
+    # Optional plain OCI registry (e.g. localhost:5000) used for local Kubernetes
+    # development when AWS ECR is not configured. Empty disables local pushes.
+    local_registry: str = ""
 
     @classmethod
     def from_env(cls) -> "WorkerConfig":
@@ -39,4 +42,5 @@ class WorkerConfig:
             aws_region=os.getenv("AWS_REGION", "ap-south-1"),
             k8s_in_cluster=os.getenv("K8S_IN_CLUSTER", "false").lower() == "true",
             k8s_default_namespace=os.getenv("K8S_DEFAULT_NAMESPACE", "cloudops-apps"),
+            local_registry=os.getenv("LOCAL_REGISTRY", "").strip().rstrip("/"),
         )

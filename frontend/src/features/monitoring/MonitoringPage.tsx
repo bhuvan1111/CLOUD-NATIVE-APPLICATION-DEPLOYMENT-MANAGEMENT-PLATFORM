@@ -12,6 +12,54 @@ interface EnvMetricsResponse {
   memoryDatapoints?: Array<{ timestamp: string; average: number }>;
   cpuPercentQueryResult?: unknown;
   memoryMbQueryResult?: unknown;
+  cpuCoresPercent?: number | null;
+  memoryUsageMb?: number | null;
+  namespace?: string;
+  cluster?: string;
+  checkedAt?: string;
+}
+
+function latestAverage(points?: Array<{ timestamp: string; average: number }>): number | null {
+  if (!points || points.length === 0) return null;
+  const sorted = [...points].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  return sorted[sorted.length - 1].average;
+}
+
+function MetricTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
+      <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
+      <p className="mt-1 text-xl font-semibold text-white">{value}</p>
+      {hint && <p className="mt-1 text-[11px] text-slate-500">{hint}</p>}
+    </div>
+  );
+}
+
+function MetricSummary({ data }: { data: EnvMetricsResponse }) {
+  const isCloudWatch = data.source === 'AWS_CLOUDWATCH';
+  const cpu = isCloudWatch ? latestAverage(data.cpuDatapoints) : data.cpuCoresPercent ?? null;
+  const mem = isCloudWatch ? latestAverage(data.memoryDatapoints) : data.memoryUsageMb ?? null;
+  const noData = 'No samples yet';
+  return (
+    <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <MetricTile
+        label="CPU Utilization"
+        value={cpu != null ? `${cpu.toFixed(isCloudWatch ? 1 : 3)} %` : noData}
+        hint={isCloudWatch ? 'ECS service average (5m)' : '% of one core, 5m rate'}
+      />
+      <MetricTile
+        label={isCloudWatch ? 'Memory Utilization' : 'Working Set Memory'}
+        value={mem != null ? (isCloudWatch ? `${mem.toFixed(1)} %` : `${mem.toFixed(2)} MiB`) : noData}
+        hint={isCloudWatch ? 'ECS service average (5m)' : 'Sum across workload containers'}
+      />
+      <MetricTile label={isCloudWatch ? 'ECS Cluster' : 'Namespace'} value={(isCloudWatch ? data.cluster : data.namespace) || '—'} />
+      <MetricTile
+        label="Telemetry Status"
+        value={data.telemetryStatus}
+        hint={data.checkedAt ? `Checked ${new Date(data.checkedAt).toLocaleTimeString()}` : undefined}
+      />
+    </div>
+  );
 }
 
 export function MonitoringPage() {
@@ -76,9 +124,13 @@ export function MonitoringPage() {
               {metricsQuery.data!.diagnostic}
             </p>
           )}
-          <pre className="max-h-96 overflow-auto rounded-lg bg-slate-950 p-4 font-mono text-xs text-slate-300">
-            {JSON.stringify(metricsQuery.data, null, 2)}
-          </pre>
+          {metricsQuery.data!.telemetryStatus === 'CONNECTED' && <MetricSummary data={metricsQuery.data!} />}
+          <details className="rounded-lg bg-slate-950">
+            <summary className="cursor-pointer px-4 py-2 text-xs text-slate-400">Raw telemetry payload</summary>
+            <pre className="max-h-96 overflow-auto p-4 font-mono text-xs text-slate-300">
+              {JSON.stringify(metricsQuery.data, null, 2)}
+            </pre>
+          </details>
         </Card>
       )}
     </div>

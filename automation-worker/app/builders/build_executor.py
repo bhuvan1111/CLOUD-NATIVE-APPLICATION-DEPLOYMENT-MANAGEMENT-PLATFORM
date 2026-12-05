@@ -136,7 +136,7 @@ class BuildExecutor:
             update_status("BUILDING", commitSha=commit_sha)
             short_sha = commit_sha[:8] if commit_sha and commit_sha != "HEAD" else "head"
             image_tag = f"{payload.projectSlug}-{short_sha}-{payload.buildNumber}"
-            registry_uri = payload.ecrRegistry.rstrip("/") if payload.ecrRegistry else "local.registry/cloudops"
+            registry_uri = self._resolve_registry(payload)
             full_image_ref = f"{registry_uri}/{payload.projectSlug}:{image_tag}"
 
             record("DOCKER_BUILD", "INFO", f"Building Docker image {full_image_ref}")
@@ -181,6 +181,12 @@ class BuildExecutor:
                 flush_logs()
                 self._push_to_ecr(full_image_ref)
                 record("ECR_PUSH", "INFO", f"Successfully pushed {full_image_ref}")
+            elif self.config.local_registry:
+                update_status("PUSHING", commitSha=commit_sha)
+                record("REGISTRY_PUSH", "INFO", f"Pushing {full_image_ref} to local OCI registry")
+                flush_logs()
+                self._push_to_local_registry(full_image_ref)
+                record("REGISTRY_PUSH", "INFO", f"Successfully pushed {full_image_ref}")
 
             log_key = f"builds/{payload.projectSlug}/build-{payload.buildNumber}.log"
             log_uri = self.storage.upload_text(
@@ -231,6 +237,25 @@ class BuildExecutor:
         finally:
             shutil.rmtree(workspace_dir, ignore_errors=True)
 
+    def _resolve_registry(self, payload: BuildJobPayload) -> str:
+        if payload.ecrRegistry:
+            return payload.ecrRegistry.rstrip("/")
+        if self.config.local_registry:
+            return self.config.local_registry
+        return "local.registry/cloudops"
+
+    def _push_to_local_registry(self, image_ref: str) -> None:
+        proc = subprocess.run(
+            ["docker", "push", image_ref],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        if proc.returncode != 0:
+            raise BuildPipelineError(
+                f"REGISTRY_PUSH_FAILED: {scrub_secrets((proc.stderr or proc.stdout)[-1500:])}"
+            )
+
     def _clone_repository(self, payload: BuildJobPayload, target_dir: str) -> str:
         clone_url = payload.cloneUrl
         if payload.gitToken:
@@ -275,7 +300,9 @@ class BuildExecutor:
             self.config.docker_memory_limit,
             str(context_dir),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        # Classic builder honours --memory and does not require the buildx plugin.
+        build_env = {**os.environ, "DOCKER_BUILDKIT": os.getenv("DOCKER_BUILDKIT", "0")}
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=build_env)
         combined = f"{proc.stdout}\n{proc.stderr}".strip()
         if proc.returncode != 0:
             raise BuildPipelineError(f"Docker build failed: {scrub_secrets(combined[-1500:])}")

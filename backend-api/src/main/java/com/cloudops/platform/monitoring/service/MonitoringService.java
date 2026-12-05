@@ -154,21 +154,17 @@ public class MonitoringService {
         String appLabel = env.getProject().getSlug() + "-" + env.getName().toLowerCase(Locale.ROOT);
 
         try {
-            String cpuQuery = "sum(rate(container_cpu_usage_seconds_total{namespace=\"" + env.getNamespaceOrCluster()
-                    + "\",pod=~\"" + appLabel + ".*\"}[5m])) * 100";
-            String memQuery = "sum(container_memory_working_set_bytes{namespace=\"" + env.getNamespaceOrCluster()
-                    + "\",pod=~\"" + appLabel + ".*\"}) / 1048576";
+            String selector = "namespace=\"" + env.getNamespaceOrCluster() + "\",pod=~\"" + appLabel
+                    + "-.*\",container!=\"\",container!=\"POD\"";
+            String cpuQuery = "sum(rate(container_cpu_usage_seconds_total{" + selector + "}[5m])) * 100";
+            String memQuery = "sum(container_memory_working_set_bytes{" + selector + "}) / 1048576";
 
-            var cpuResp = prometheusRestClient.get()
-                    .uri("/api/v1/query?query={q}", cpuQuery)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
-            var memResp = prometheusRestClient.get()
-                    .uri("/api/v1/query?query={q}", memQuery)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+            Map<String, Object> cpuResp = runPromQuery(cpuQuery);
+            Map<String, Object> memResp = runPromQuery(memQuery);
 
             result.put("telemetryStatus", "CONNECTED");
+            result.put("cpuCoresPercent", round(firstSampleValue(cpuResp), 3));
+            result.put("memoryUsageMb", round(firstSampleValue(memResp), 2));
             result.put("cpuPercentQueryResult", cpuResp);
             result.put("memoryMbQueryResult", memResp);
             result.put("checkedAt", Instant.now().toString());
@@ -263,6 +259,40 @@ public class MonitoringService {
             return Map.of("source", "AWS_CLOUDWATCH_LOGS", "telemetryStatus", "CLOUDWATCH_ERROR",
                     "logGroup", logGroup, "diagnostic", ex.getMessage(), "events", List.of());
         }
+    }
+
+    private Map<String, Object> runPromQuery(String promql) {
+        return prometheusRestClient.get()
+                .uri(b -> b.path("/api/v1/query").queryParam("query", "{q}").build(promql))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+    }
+
+    /** Extracts the first instant-vector sample value, or null when Prometheus returned no series. */
+    static Double firstSampleValue(Map<String, Object> promResponse) {
+        if (promResponse == null || !(promResponse.get("data") instanceof Map<?, ?> data)) {
+            return null;
+        }
+        if (!(data.get("result") instanceof List<?> series) || series.isEmpty()) {
+            return null;
+        }
+        if (series.get(0) instanceof Map<?, ?> first && first.get("value") instanceof List<?> value && value.size() == 2) {
+            try {
+                double parsed = Double.parseDouble(String.valueOf(value.get(1)));
+                return Double.isFinite(parsed) ? parsed : null;
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static Double round(Double value, int decimals) {
+        if (value == null) {
+            return null;
+        }
+        double factor = Math.pow(10, decimals);
+        return Math.round(value * factor) / factor;
     }
 
     private String checkPrometheusHealth() {
