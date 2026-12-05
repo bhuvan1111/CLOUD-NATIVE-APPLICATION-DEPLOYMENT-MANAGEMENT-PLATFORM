@@ -1,18 +1,18 @@
 # Compiled binaries & build outputs
-target/
-build/
-dist/
-out/
+/target/
+backend-api/target/
+/dist/
 *.class
 *.jar
 *.war
 *.ear
 
-# Node / Frontend
+# Node / Frontend / Vercel
 node_modules/
 frontend/dist/
 frontend/coverage/
 .vite/
+.vercel/
 
 # Python
 __pycache__/
@@ -48,10 +48,12 @@ override.tf
 override.tf.json
 
 # Local runtime artifacts & logs
-artifacts/
-logs/
+/artifacts/
+backend-api/artifacts/
+automation-worker/artifacts/
+/logs/
 *.log
-tmp/
+/tmp/
 
 # IDE & OS
 .idea/

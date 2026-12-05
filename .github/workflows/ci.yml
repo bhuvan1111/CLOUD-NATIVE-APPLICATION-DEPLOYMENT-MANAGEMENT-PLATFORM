@@ -5,6 +5,7 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main]
+  workflow_call:
 
 jobs:
   backend-java:
@@ -20,7 +21,7 @@ jobs:
         ports:
           - 5433:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U cloudops -d cloudops_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -31,6 +32,24 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+          cache-dependency-path: backend-api/pom.xml
+      - name: Configure Google Maven Central Mirror (Avoid Central 429 Rate Limits)
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<'EOF'
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <name>Google Maven Central Mirror</name>
+                <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
       - name: Run Maven Unit & PostgreSQL Integration Tests
         working-directory: backend-api
         env:
@@ -39,7 +58,7 @@ jobs:
           POSTGRES_DB: cloudops_test
           POSTGRES_USER: cloudops
           POSTGRES_PASSWORD: cloudops_ci_password
-        run: mvn test -B
+        run: mvn test -B -Dhttp.keepAlive=false -Daether.connector.http.retryHandler.count=5
 
   automation-python:
     name: Python 3.12 Worker & Lambda Tests

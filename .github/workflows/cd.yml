@@ -1,7 +1,9 @@
 name: CloudOps Continuous Delivery
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CloudOps Continuous Integration"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -17,14 +19,13 @@ permissions:
   contents: read
 
 jobs:
-  ci-gate:
-    uses: ./.github/workflows/ci.yml
-
   build-scan-push:
     name: Build, Trivy Scan & Push to ECR
-    needs: ci-gate
     runs-on: ubuntu-latest
-    if: ${{ vars.AWS_ECR_REGISTRY != '' && vars.AWS_DEPLOY_ROLE_ARN != '' }}
+    if: >-
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') &&
+      vars.AWS_ECR_REGISTRY != '' &&
+      vars.AWS_DEPLOY_ROLE_ARN != ''
     outputs:
       image_tag: ${{ github.sha }}
     steps:
@@ -64,6 +65,7 @@ jobs:
   deploy-ecs:
     name: Deploy to AWS ECS Fargate & Verify Health
     needs: build-scan-push
+    if: ${{ needs.build-scan-push.result == 'success' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment || 'dev' }}
     steps:

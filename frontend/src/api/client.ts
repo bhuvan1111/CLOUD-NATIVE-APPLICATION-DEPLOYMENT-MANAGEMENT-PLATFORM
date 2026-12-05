@@ -79,6 +79,9 @@ export function extractErrorMessage(err: unknown): string {
     if (data?.error?.message) {
       return data.error.message;
     }
+    if (!err.response || (err.response.status === 404 && typeof err.response.data === 'string')) {
+      return `Control Plane API unreachable at ${BASE_URL}. Ensure the Spring Boot backend is online and VITE_API_BASE_URL is configured.`;
+    }
     return err.message || 'Network request failed.';
   }
   if (err instanceof Error) return err.message;
