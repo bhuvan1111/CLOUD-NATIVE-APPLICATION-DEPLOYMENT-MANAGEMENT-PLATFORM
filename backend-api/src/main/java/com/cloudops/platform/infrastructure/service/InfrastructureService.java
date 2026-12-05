@@ -77,7 +77,11 @@ public class InfrastructureService {
         String regionName = properties.aws().region();
         Region region = Region.of(regionName);
         Map<String, Object> overview = new LinkedHashMap<>();
+        String awsEndpoint = System.getenv("AWS_ENDPOINT_URL");
         overview.put("region", regionName);
+        overview.put("endpointMode", (awsEndpoint != null && !awsEndpoint.isBlank())
+                ? "AWS_COMPATIBLE_ENDPOINT (" + awsEndpoint.trim() + ")"
+                : "AWS_PUBLIC_CLOUD");
         overview.put("storageProvider", properties.storage().provider());
         overview.put("configuredS3Bucket", properties.storage().s3Bucket());
         overview.put("configuredEcsCluster", properties.aws().ecsClusterName());
@@ -91,8 +95,8 @@ public class InfrastructureService {
             overview.put("callerArn", identity.arn());
         } catch (SdkClientException ex) {
             overview.put("providerStatus", "CREDENTIALS_MISSING");
-            overview.put("diagnostic", "AWS credentials not configured or unreachable: " + ex.getMessage()
-                    + ". Configure AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY or an IAM task/instance role.");
+            overview.put("diagnostic", "AWS credentials are not configured on the Control Plane host. "
+                    + "Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (or attach an IAM Task/Instance Role) to query live STS, ECS, ECR, and S3 resources.");
             overview.put("ecsClusters", List.of());
             overview.put("ecsServices", List.of());
             overview.put("ecrRepositories", List.of());
@@ -145,7 +149,11 @@ public class InfrastructureService {
         // Check S3 bucket reachability
         String bucket = properties.storage().s3Bucket();
         if (bucket != null && !bucket.isBlank()) {
-            try (S3Client s3 = S3Client.builder().region(region).build()) {
+            boolean customEndpoint = awsEndpoint != null && !awsEndpoint.isBlank();
+            try (S3Client s3 = S3Client.builder()
+                    .region(region)
+                    .forcePathStyle(customEndpoint)
+                    .build()) {
                 s3.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
                 overview.put("s3Status", Map.of("bucket", bucket, "status", "ACCESSIBLE"));
             } catch (Exception ex) {

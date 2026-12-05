@@ -143,7 +143,7 @@ class BuildExecutor:
             flush_logs()
 
             image_digest, size_bytes, build_output = self._build_docker_image(
-                repo_root, dockerfile_full, full_image_ref
+                dockerfile_full.parent, dockerfile_full, full_image_ref
             )
             for line in build_output.splitlines()[-30:]:
                 if line.strip():

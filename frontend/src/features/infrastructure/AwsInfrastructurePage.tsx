@@ -7,6 +7,7 @@ import type { ApiResponse } from '../../types/api';
 interface AwsOverview {
   providerStatus: string;
   region: string;
+  endpointMode?: string;
   accountId?: string;
   callerArn?: string;
   storageProvider: string;
@@ -48,7 +49,17 @@ export function AwsInfrastructurePage() {
           <span className="text-slate-300">Region: <span className="font-mono">{data.region}</span></span>
           <span className="text-slate-300">Storage: <span className="font-mono">{data.storageProvider}</span></span>
           {data.accountId && <span className="text-slate-300">Account: <span className="font-mono">{data.accountId}</span></span>}
+          {data.s3Status?.status && (
+            <span className="text-slate-300">
+              S3 Bucket ({data.s3Status.bucket || data.configuredS3Bucket || 'default'}): <Badge status={data.s3Status.status} />
+            </span>
+          )}
         </div>
+        {data.callerArn && (
+          <p className="mt-2 font-mono text-xs text-slate-400">
+            Identity: {data.callerArn} {data.endpointMode ? `• ${data.endpointMode}` : ''}
+          </p>
+        )}
         {data.diagnostic && <p className="mt-3 text-xs text-amber-300">{data.diagnostic}</p>}
       </Card>
 

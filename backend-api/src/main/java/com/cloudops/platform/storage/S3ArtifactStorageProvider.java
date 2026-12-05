@@ -91,14 +91,20 @@ public class S3ArtifactStorageProvider implements StorageProvider {
     }
 
     protected S3Client buildClient() {
+        String customEndpoint = System.getenv("AWS_ENDPOINT_URL");
         return S3Client.builder()
                 .region(Region.of(properties.aws().region()))
+                .forcePathStyle(customEndpoint != null && !customEndpoint.isBlank())
                 .build();
     }
 
     protected S3Presigner buildPresigner() {
+        String customEndpoint = System.getenv("AWS_ENDPOINT_URL");
         return S3Presigner.builder()
                 .region(Region.of(properties.aws().region()))
+                .serviceConfiguration(software.amazon.awssdk.services.s3.S3Configuration.builder()
+                        .pathStyleAccessEnabled(customEndpoint != null && !customEndpoint.isBlank())
+                        .build())
                 .build();
     }
 
